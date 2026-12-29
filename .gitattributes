@@ -1,1 +1,4 @@
-game/static/** linguist-vendored
+game/static/* linguist-vendored
+game/static/*/* linguist-vendored
+game/static/*/*/* linguist-vendored
+game/static/*/*/*/* linguist-vendored
