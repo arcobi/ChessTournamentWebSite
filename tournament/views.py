@@ -60,7 +60,6 @@ class TournamentLeave(View):
 
 class TournamentStart(View):
     def post(self, request, pk):
-        tournament = get_object_or_404(Tournament, code=pk)
-        if tournament.creator == request.user:
-            tournament.start_tournament()
+        tournament = get_object_or_404(Tournament, code=pk, creator=request.user)
+        tournament.start_tournament()
         return redirect("/tornei/%s/" % tournament.code)

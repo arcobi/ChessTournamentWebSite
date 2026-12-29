@@ -9,16 +9,8 @@ from user.models import Player
 class GameConsumer(AsyncConsumer):
     #handles chess games
     async def websocket_connect(self, event):
-        user = self.scope.get("user")
-        if not user or not user.is_authenticated:
-            await self.send({
-                "type": "websocket.close",
-                "code": 4401
-            })
-            return
+        user = self.scope["user"]
         game_id = self.scope["url_route"]["kwargs"]["pk"]
-        self.game_id = game_id
-        self.group_name = "game_%s" % game_id
         game = await self.get_game(game_id)
         if game is None:
             await self.send({
@@ -26,6 +18,8 @@ class GameConsumer(AsyncConsumer):
                 "code": 4404
             })
             return
+        self.game_id = game_id
+        self.group_name = "game_%s" % game_id
         await self.channel_layer.group_add(
             self.group_name,
             self.channel_name
@@ -34,8 +28,7 @@ class GameConsumer(AsyncConsumer):
             "type": "websocket.accept"
         })
         await self.set_online_status(user.pk, True)
-        await self.apply_game_action(game_id, user, "request-result")
-        game = await self.get_game(game_id)
+        game, _ = await self.apply_game_action(game_id, user, "request-result")
         json_response = await self.get_game_update(game, is_initial=True)
         await self.send({
             "type": "websocket.send",
@@ -43,43 +36,30 @@ class GameConsumer(AsyncConsumer):
         })
 
     async def websocket_receive(self, event):
-        user = self.scope.get("user")
-        if not user or not user.is_authenticated:
-            return
+        user = self.scope["user"]
         event_json = json.loads(event["text"])
-        if type(event_json) is not dict:
-            return
         game_id = self.scope["url_route"]["kwargs"]["pk"]
+        header = event_json.get("header-content")
 
-        if event_json.get("header-content"):
-            header = event_json.get("header-content")
+        if header:
             game, changed = await self.apply_game_action(game_id, user, header)
-            if changed or header == "request-result":
-                json_response = await self.get_game_update(game)
-                await self.channel_layer.group_send(
-                    self.group_name,
-                    {
-                        "type": "move_message",
-                        "text": json_response
-                    }
-                )
-            return
+            should_broadcast = changed or header == "request-result"
+        else:
+            last_move = event_json.get("last_move")
+            move_count = event_json.get("move_count")
+            if not last_move or move_count is None:
+                return
+            game, should_broadcast = await self.play_game_move(game_id, user, str(last_move), move_count)
 
-        last_move = event_json.get("last_move")
-        move_count = event_json.get("move_count")
-        if not isinstance(last_move, str) or move_count is None:
-            return
-        game, changed = await self.play_game_move(game_id, user, last_move, move_count)
-        if not changed:
-            return
-        json_response = await self.get_game_update(game)
-        await self.channel_layer.group_send(
-            self.group_name,
-            {
-                "type": "move_message",
-                "text": json_response
-            }
-        )
+        if should_broadcast:
+            json_response = await self.get_game_update(game)
+            await self.channel_layer.group_send(
+                self.group_name,
+                {
+                    "type": "move_message",
+                    "text": json_response
+                }
+            )
 
     async def move_message(self, event):
         await self.send({
@@ -93,9 +73,7 @@ class GameConsumer(AsyncConsumer):
                 self.group_name,
                 self.channel_name
             )
-        user = self.scope.get("user")
-        if user and user.is_authenticated:
-            await self.set_online_status(user.pk, False)
+            await self.set_online_status(self.scope["user"].pk, False)
 
     @database_sync_to_async
     def set_online_status(self, player_id, status):

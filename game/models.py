@@ -18,19 +18,16 @@ TIME_CONTROLS = {
 }
 
 TIME_CONTROL_CHOICES = [(k, v[2]) for k, v in TIME_CONTROLS.items()]
+RESULT_CODES = {"1-0": 0, "0-1": 1, "1/2-1/2": 2}
+RESULT_LABELS = {0: "1 - 0", 1: "0 - 1", 2: "½ - ½", 3: "In corso"}
 
 _locks_guard = threading.Lock()
 _game_locks = {}
 
 
 def _game_lock(pk):
-    key = str(pk)
     with _locks_guard:
-        lock = _game_locks.get(key)
-        if lock is None:
-            lock = threading.Lock()
-            _game_locks[key] = lock
-        return lock
+        return _game_locks.setdefault(str(pk), threading.Lock())
 
 
 def parse_time_control(key, default="600:2"):
@@ -89,13 +86,11 @@ class Game(models.Model):
 
     @classmethod
     def create_match(cls, player, opponent, duration=600, increment=2):
-        if bool(random.getrandbits(1)):
-            white_player, black_player = player, opponent
-        else:
-            white_player, black_player = opponent, player
+        pair = [player, opponent]
+        random.shuffle(pair)
         return cls.objects.create(
-            white_player=white_player,
-            black_player=black_player,
+            white_player=pair[0],
+            black_player=pair[1],
             total_duration=duration,
             increment=increment,
             time_remaining_white=duration,
@@ -103,9 +98,8 @@ class Game(models.Model):
         )
 
     def get_game_object(self):
-        moves = self.moves.order_by("index", "color")
         board = chess.Board()
-        for move in moves:
+        for move in self.moves.order_by("index", "color"):
             board.push_san(move.text)
         return board
 
@@ -113,43 +107,30 @@ class Game(models.Model):
         return [move.text for move in self.moves.order_by("index", "color")]
 
     def _timeout_result(self, flagged_is_white, board=None):
-        if board is None:
-            board = self.get_game_object()
-        winner_chess_color = chess.BLACK if flagged_is_white else chess.WHITE
-        if board.has_insufficient_material(winner_chess_color):
+        board = board or self.get_game_object()
+        winner_color = chess.BLACK if flagged_is_white else chess.WHITE
+        if board.has_insufficient_material(winner_color):
             return 2
         return 1 if flagged_is_white else 0
 
     def add_move(self, text, index, duration, color, board=None):
-        if self.is_finished:
-            return
-        if (color == 0 and not self.is_white_moving) or (color == 1 and self.is_white_moving):
+        if self.is_finished or (color == 0) != self.is_white_moving:
             return
         was_started = self.started
         move = Move.objects.create(text=text, index=index, duration=Decimal.from_float(float(duration)), color=color)
         self.moves.add(move)
         if self.moves.count() >= 2:
             self.started = True
-        if color == 0:
-            if self.has_time and was_started:
-                self.time_remaining_white = self.time_remaining_white - Decimal.from_float(float(duration))
-                if self.time_remaining_white <= 0:
-                    self.time_remaining_white = Decimal("0.00")
-                    self.is_finished = True
-                    self.result = self._timeout_result(True, board)
-                else:
-                    self.time_remaining_white = self.time_remaining_white + Decimal(self.increment)
-            self.is_white_moving = False
-        elif color == 1:
-            if self.has_time and was_started:
-                self.time_remaining_black = self.time_remaining_black - Decimal.from_float(float(duration))
-                if self.time_remaining_black <= 0:
-                    self.time_remaining_black = Decimal("0.00")
-                    self.is_finished = True
-                    self.result = self._timeout_result(False, board)
-                else:
-                    self.time_remaining_black = self.time_remaining_black + Decimal(self.increment)
-            self.is_white_moving = True
+        if self.has_time and was_started:
+            field = "time_remaining_white" if color == 0 else "time_remaining_black"
+            remaining = getattr(self, field) - Decimal.from_float(float(duration))
+            if remaining <= 0:
+                setattr(self, field, Decimal("0.00"))
+                self.is_finished = True
+                self.result = self._timeout_result(color == 0, board)
+            else:
+                setattr(self, field, remaining + Decimal(self.increment))
+        self.is_white_moving = (color == 1)
         self.draw_offer_by = None
         self.save()
         if self.is_finished and self.tournament:
@@ -177,29 +158,16 @@ class Game(models.Model):
         last_move = self.get_last_move()
         if last_move is None:
             return False
-        if self.is_white_moving:
-            time_remaining = self.time_remaining_white
-        else:
-            time_remaining = self.time_remaining_black
+        field = "time_remaining_white" if self.is_white_moving else "time_remaining_black"
         elapsed = Decimal.from_float((timezone.now() - last_move.date).total_seconds())
-        if elapsed >= time_remaining:
-            if self.is_white_moving:
-                self.time_remaining_white = Decimal("0.00")
-            else:
-                self.time_remaining_black = Decimal("0.00")
-            self.result = self._timeout_result(self.is_white_moving)
-            self.is_finished = True
-            self.draw_offer_by = None
-            self.save()
-            if self.tournament:
-                self.tournament.check_finished()
+        if elapsed >= getattr(self, field):
+            setattr(self, field, Decimal("0.00"))
+            self.finish(self._timeout_result(self.is_white_moving))
             return True
         return False
 
     def is_valid_move(self, move_count):
-        if move_count != self.moves.count() + 1:
-            return False
-        return True
+        return move_count == self.moves.count() + 1
 
     def finish(self, result):
         if self.is_finished:
@@ -212,24 +180,15 @@ class Game(models.Model):
             self.tournament.check_finished()
 
     def resign(self, player):
-        self.check_time()
-        if self.is_finished:
+        if self.is_finished or self.check_time() or player not in (self.white_player, self.black_player):
             return False
-        if player == self.white_player:
-            self.finish(1)
-            return True
-        elif player == self.black_player:
-            self.finish(0)
-            return True
-        return False
+        self.finish(1 if player == self.white_player else 0)
+        return True
 
     def offer_or_accept_draw(self, player):
-        self.check_time()
-        if self.is_finished:
+        if self.is_finished or self.check_time() or player not in (self.white_player, self.black_player):
             return False
-        if player != self.white_player and player != self.black_player:
-            return False
-        if self.draw_offer_by is not None and self.draw_offer_by != player:
+        if self.draw_offer_by and self.draw_offer_by != player:
             self.finish(2)
             return True
         self.draw_offer_by = player
@@ -247,41 +206,26 @@ class Game(models.Model):
                     return game, False
                 if game.check_time():
                     return game, True
-                if not game.is_valid_move(move_count):
-                    return game, False
-                if game.white_player == player:
-                    color = 0
-                elif game.black_player == player:
-                    color = 1
-                else:
-                    return game, False
-                if (color == 0 and not game.is_white_moving) or (color == 1 and game.is_white_moving):
+                active = game.white_player if game.is_white_moving else game.black_player
+                if player != active or not game.is_valid_move(move_count):
                     return game, False
                 board = game.get_game_object()
                 try:
                     move_obj = board.parse_san(raw_move)
                 except ValueError:
                     return game, False
-                if not move_obj or move_obj not in board.legal_moves:
+                if move_obj not in board.legal_moves:
                     return game, False
                 canonical_san = board.san(move_obj)
                 board.push(move_obj)
-                index = int(game.moves.count() / 2) + 1
-                duration = 0.0
-                if game.started:
-                    last_move = game.get_last_move()
-                    if last_move is not None:
-                        duration = max(0.0, (timezone.now() - last_move.date).total_seconds())
+                color = 0 if game.is_white_moving else 1
+                index = game.moves.count() // 2 + 1
+                last_move = game.get_last_move() if game.started else None
+                duration = max(0.0, (timezone.now() - last_move.date).total_seconds()) if last_move else 0.0
                 game.add_move(canonical_san, index, duration, color, board=board)
                 if not game.is_finished:
                     if board.is_game_over():
-                        result = board.result()
-                        if result == "1-0":
-                            game.finish(0)
-                        elif result == "0-1":
-                            game.finish(1)
-                        elif result == "1/2-1/2":
-                            game.finish(2)
+                        game.finish(RESULT_CODES[board.result()])
                     elif board.is_repetition(3) or board.is_fifty_moves():
                         game.finish(2)
                 return game, True
@@ -293,37 +237,22 @@ class Game(models.Model):
                 game = cls.objects.select_for_update().select_related(
                     "white_player", "black_player", "draw_offer_by", "tournament"
                 ).get(code=pk)
-                if header == "request-result":
-                    changed = game.check_time()
-                    return game, changed
+                if game.check_time():
+                    return game, True
                 if header == "resign":
-                    flagged = game.check_time()
-                    if flagged:
-                        return game, True
                     return game, game.resign(player)
                 if header == "draw":
-                    flagged = game.check_time()
-                    if flagged:
-                        return game, True
                     return game, game.offer_or_accept_draw(player)
                 return game, False
 
     def get_opponent(self, player):
-        if player == self.white_player:
-            return self.black_player
-        return self.white_player
+        return self.black_player if player == self.white_player else self.white_player
 
     def get_result_label(self):
-        if self.result == 0:
-            return "1 - 0"
-        if self.result == 1:
-            return "0 - 1"
-        if self.result == 2:
-            return "½ - ½"
-        return "In corso"
+        return RESULT_LABELS.get(self.result, "In corso")
 
     def get_time_control(self):
-        return "%d+%d" % (int(self.total_duration / 60), self.increment)
+        return "%d+%d" % (self.total_duration // 60, self.increment)
 
 
 class Analysis(models.Model):

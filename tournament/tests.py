@@ -196,11 +196,11 @@ class TournamentViewTests(TestCase):
         self.assertEqual(tournament.increment, 2)
         self.assertTrue(tournament.players.filter(id=self.alice.id).exists())
 
-        # Bob joins, tries to start (not creator -> ignored), leaves, rejoins
+        # Bob joins, tries to start (not creator -> 404), leaves, rejoins
         self.client.force_login(self.bob)
         self.assertEqual(self.client.post(f"/tornei/{tournament.code}/iscriviti/").status_code, 302)
         self.assertEqual(tournament.players.count(), 2)
-        self.client.post(f"/tornei/{tournament.code}/avvia/")
+        self.assertEqual(self.client.post(f"/tornei/{tournament.code}/avvia/").status_code, 404)
         tournament.refresh_from_db()
         self.assertFalse(tournament.is_started)
 

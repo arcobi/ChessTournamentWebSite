@@ -29,10 +29,10 @@ class Home(View):
 
 class CreateGame(View):
     def post(self, request, pk=None):
-        opponent_id = pk if pk is not None else request.POST.get("opponent")
-        opponent = get_object_or_404(Player, id=opponent_id)
-        if opponent == request.user:
-            return redirect("/")
+        opponent = get_object_or_404(
+            Player.objects.exclude(id=request.user.id),
+            id=pk or request.POST.get("opponent"),
+        )
         duration, increment = parse_time_control(request.POST.get("time_control", "600:2"))
         game = Game.create_match(request.user, opponent, duration, increment)
         return redirect("/gioco/%s" % game.code)

@@ -286,9 +286,9 @@ class GameHttpViewTests(TestCase):
         self.assertEqual(game.increment, 2)
         self.assertEqual(res["Location"], f"/gioco/{game.code}")
 
-        # Self-challenge is ignored
+        # Self-challenge is rejected via queryset exclusion
         res_self = self.client.post(f"/sfida/{self.alice.pk}")
-        self.assertEqual(res_self.status_code, 302)
+        self.assertEqual(res_self.status_code, 404)
         self.assertEqual(Game.objects.count(), 1)
 
         # POST /accounts/logout logs out
@@ -350,6 +350,14 @@ class GameWebSocketTests(TransactionTestCase):
                 application, f"/gioco/{self.game.code}", headers=anon_headers
             )
             connected, code = await anon.connect()
+            self.assertFalse(connected)
+            self.assertEqual(code, 4401)
+
+            # Unauthenticated request to any path is rejected before URLRouter / GameConsumer
+            anon_missing = WebsocketCommunicator(
+                application, "/nonexistent/", headers=anon_headers
+            )
+            connected, code = await anon_missing.connect()
             self.assertFalse(connected)
             self.assertEqual(code, 4401)
 

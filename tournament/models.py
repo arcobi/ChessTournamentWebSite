@@ -5,18 +5,15 @@ from django.db import models, transaction
 from user.models import Player
 
 
+SCORES = {0: (1.0, 0.0), 1: (0.0, 1.0), 2: (0.5, 0.5)}
+
 _locks_guard = threading.Lock()
 _tournament_locks = {}
 
 
 def _tournament_lock(pk):
-    key = str(pk)
     with _locks_guard:
-        lock = _tournament_locks.get(key)
-        if lock is None:
-            lock = threading.Lock()
-            _tournament_locks[key] = lock
-        return lock
+        return _tournament_locks.setdefault(str(pk), threading.Lock())
 
 
 class Tournament(models.Model):
@@ -40,14 +37,15 @@ class Tournament(models.Model):
         return self.name
 
     def get_time_control(self):
-        return "%d+%d" % (int(self.total_duration / 60), self.increment)
+        return "%d+%d" % (self.total_duration // 60, self.increment)
 
     def can_join(self, player):
-        if self.is_started or self.is_finished:
-            return False
-        if self.players.filter(id=player.id).exists():
-            return False
-        return self.players.count() < self.max_players
+        return (
+            not self.is_started
+            and not self.is_finished
+            and not self.players.filter(id=player.id).exists()
+            and self.players.count() < self.max_players
+        )
 
     def add_player(self, player):
         with _tournament_lock(self.code):
@@ -62,9 +60,7 @@ class Tournament(models.Model):
         with _tournament_lock(self.code):
             with transaction.atomic():
                 locked = Tournament.objects.select_for_update().get(code=self.code)
-                if locked.is_started or locked.is_finished:
-                    return False
-                if not locked.players.filter(id=player.id).exists():
+                if locked.is_started or locked.is_finished or not locked.players.filter(id=player.id).exists():
                     return False
                 locked.players.remove(player)
                 return True
@@ -85,18 +81,13 @@ class Tournament(models.Model):
                 if len(roster) % 2 == 1:
                     roster.insert(0, None)
                 n = len(roster)
-                half = n // 2
                 rotation = list(roster)
                 for round_idx in range(1, n):
-                    for i in range(half):
-                        p1 = rotation[i]
-                        p2 = rotation[n - 1 - i]
+                    for i in range(n // 2):
+                        p1, p2 = rotation[i], rotation[n - 1 - i]
                         if p1 is None or p2 is None:
                             continue
-                        if i == 0:
-                            white, black = (p1, p2) if round_idx % 2 == 1 else (p2, p1)
-                        else:
-                            white, black = (p1, p2) if i % 2 == 1 else (p2, p1)
+                        white, black = (p1, p2) if ((round_idx if i == 0 else i) % 2 == 1) else (p2, p1)
                         Game.objects.create(
                             white_player=white,
                             black_player=black,
@@ -107,7 +98,7 @@ class Tournament(models.Model):
                             tournament=locked,
                             round_number=round_idx,
                         )
-                    rotation = [rotation[0]] + [rotation[-1]] + rotation[1:-1]
+                    rotation = [rotation[0], rotation[-1]] + rotation[1:-1]
 
                 locked.is_started = True
                 locked.save()
@@ -115,10 +106,9 @@ class Tournament(models.Model):
                 return True
 
     def check_finished(self):
-        if self.is_started and not self.is_finished:
-            if self.games.exists() and not self.games.filter(is_finished=False).exists():
-                self.is_finished = True
-                self.save()
+        if self.is_started and not self.is_finished and self.games.exists() and not self.games.filter(is_finished=False).exists():
+            self.is_finished = True
+            self.save()
         return self.is_finished
 
     def get_rounds(self):
@@ -128,52 +118,29 @@ class Tournament(models.Model):
         return sorted(rounds.items())
 
     def get_standings(self):
-        players = list(self.players.order_by("username"))
-        table = {}
-        for p in players:
-            table[p.id] = {
-                "player": p,
-                "points": 0.0,
-                "played": 0,
-                "wins": 0,
-                "draws": 0,
-                "losses": 0,
-                "sb": 0.0,
-            }
-        finished = list(self.games.filter(is_finished=True).select_related("white_player", "black_player"))
+        table = {
+            p.id: {"player": p, "points": 0.0, "played": 0, "wins": 0, "draws": 0, "losses": 0, "sb": 0.0}
+            for p in self.players.order_by("username")
+        }
+        finished = [
+            g for g in self.games.filter(is_finished=True).select_related("white_player", "black_player")
+            if g.result in SCORES and g.white_player_id in table and g.black_player_id in table
+        ]
         for g in finished:
-            w = table.get(g.white_player_id)
-            b = table.get(g.black_player_id)
-            if w is None or b is None:
-                continue
+            w, b = table[g.white_player_id], table[g.black_player_id]
+            wp, bp = SCORES[g.result]
             w["played"] += 1
             b["played"] += 1
-            if g.result == 0:
-                w["points"] += 1.0
-                w["wins"] += 1
-                b["losses"] += 1
-            elif g.result == 1:
-                b["points"] += 1.0
-                b["wins"] += 1
-                w["losses"] += 1
-            elif g.result == 2:
-                w["points"] += 0.5
-                b["points"] += 0.5
-                w["draws"] += 1
-                b["draws"] += 1
+            w["points"] += wp
+            b["points"] += bp
+            w["wins" if wp == 1.0 else "draws" if wp == 0.5 else "losses"] += 1
+            b["wins" if bp == 1.0 else "draws" if bp == 0.5 else "losses"] += 1
         # Sonneborn-Berger tiebreak
         for g in finished:
-            w = table.get(g.white_player_id)
-            b = table.get(g.black_player_id)
-            if w is None or b is None:
-                continue
-            if g.result == 0:
-                w["sb"] += b["points"]
-            elif g.result == 1:
-                b["sb"] += w["points"]
-            elif g.result == 2:
-                w["sb"] += b["points"] * 0.5
-                b["sb"] += w["points"] * 0.5
+            w, b = table[g.white_player_id], table[g.black_player_id]
+            wp, bp = SCORES[g.result]
+            w["sb"] += b["points"] * wp
+            b["sb"] += w["points"] * bp
         rows = list(table.values())
         rows.sort(key=lambda r: (-r["points"], -r["sb"], -r["wins"], r["player"].username))
         return rows

@@ -1,9 +1,8 @@
 from django.db.models import Q
 from django.shortcuts import redirect
-from django.views import View
 from django.views.generic.edit import FormView
 from django.views.generic.detail import DetailView
-from django.contrib.auth import login, logout, authenticate
+from django.contrib.auth import login, authenticate
 
 from game.models import Game
 from .models import Player
@@ -20,12 +19,6 @@ class SignupView(FormView):
         user = authenticate(username=cleaned_data.get("username"), password=form.cleaned_data.get("password1"))
         login(self.request, user)
         return redirect("/")
-
-
-class LogoutView(View):
-    def post(self, request):
-        logout(request)
-        return redirect("/accounts/login/")
 
 
 class PlayerDetail(DetailView):

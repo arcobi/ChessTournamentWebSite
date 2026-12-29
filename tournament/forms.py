@@ -10,6 +10,13 @@ class TournamentForm(forms.ModelForm):
         label="Tempo",
         widget=forms.Select(attrs={'class': 'uk-select'}),
     )
+    max_players = forms.IntegerField(
+        min_value=2,
+        max_value=32,
+        initial=8,
+        label="Giocatori massimi",
+        widget=forms.NumberInput(attrs={'min': '2', 'max': '32', 'class': 'uk-input'}),
+    )
 
     class Meta:
         model = Tournament
@@ -17,16 +24,8 @@ class TournamentForm(forms.ModelForm):
         widgets = {
             "name": forms.TextInput(attrs={'placeholder': 'nome del torneo', 'class': 'uk-input'}),
             "description": forms.Textarea(attrs={'rows': '3', 'placeholder': 'descrizione (facoltativa)', 'class': 'uk-textarea'}),
-            "max_players": forms.NumberInput(attrs={'min': '2', 'max': '32', 'class': 'uk-input'}),
         }
         labels = {
             "name": "Nome torneo",
             "description": "Descrizione",
-            "max_players": "Giocatori massimi",
         }
-
-    def clean_max_players(self):
-        value = self.cleaned_data["max_players"]
-        if value < 2 or value > 32:
-            raise forms.ValidationError("Inserisci un numero di giocatori tra 2 e 32.")
-        return value
