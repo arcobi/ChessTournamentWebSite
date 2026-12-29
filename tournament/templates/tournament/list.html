@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+
+{% block title %}Tornei - Scacchi{% endblock %}
+
+{% block content %}
+
+<div class="uk-flex uk-flex-between uk-flex-middle uk-margin-bottom">
+  <h2 class="uk-margin-remove">Tornei</h2>
+  <a href="/tornei/crea/" class="uk-button uk-button-secondary">Crea torneo</a>
+</div>
+
+{% if tournaments %}
+<table class="uk-table uk-table-striped">
+  <thead>
+    <tr>
+      <th>Nome</th>
+      <th>Organizzatore</th>
+      <th>Tempo</th>
+      <th>Iscritti</th>
+      <th>Stato</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for t in tournaments %}
+    <tr>
+      <td><a href="/tornei/{{ t.code }}/">{{ t.name }}</a></td>
+      <td><a href="/profilo/{{ t.creator.id }}">{{ t.creator.username }}</a></td>
+      <td>{{ t.get_time_control }}</td>
+      <td>{{ t.players.count }} / {{ t.max_players }}</td>
+      <td>
+        {% if t.is_finished %}
+        <span class="uk-label">Concluso</span>
+        {% elif t.is_started %}
+        <span class="uk-label uk-label-success">In corso</span>
+        {% else %}
+        <span class="uk-label uk-label-warning">Iscrizioni aperte</span>
+        {% endif %}
+      </td>
+      <td><a href="/tornei/{{ t.code }}/" class="uk-button uk-button-default uk-button-small">Apri</a></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="uk-text-muted">Nessun torneo creato.</p>
+{% endif %}
+
+{% endblock %}

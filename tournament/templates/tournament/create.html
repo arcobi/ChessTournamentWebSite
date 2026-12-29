@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+
+{% block title %}Crea Torneo - Scacchi{% endblock %}
+
+{% block content %}
+
+<h2>Crea torneo</h2>
+<form method="post" class="uk-form-stacked uk-width-1-2@m">
+  {% csrf_token %}
+  {% for field in form %}
+  <div class="uk-margin">
+    <label class="uk-form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+    {{ field }}
+    {% for error in field.errors %}
+    <p class="uk-text-danger uk-text-small">{{ error }}</p>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  <button type="submit" class="uk-button uk-button-secondary">Crea</button>
+</form>
+
+{% endblock %}

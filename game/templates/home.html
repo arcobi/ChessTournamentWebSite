@@ -2,5 +2,111 @@
 
 {% block content %}
 
+<div class="uk-grid-medium" uk-grid>
+  <div class="uk-width-1-3@m">
+    <div class="uk-card uk-card-default uk-card-body">
+      <h3 class="uk-card-title">Nuova sfida</h3>
+      {% if opponents %}
+      <form method="post" action="/sfida/" class="uk-form-stacked">
+        {% csrf_token %}
+        <div class="uk-margin">
+          <label class="uk-form-label" for="id_opponent">Avversario</label>
+          <select name="opponent" id="id_opponent" class="uk-select" required>
+            {% for opponent in opponents %}
+            <option value="{{ opponent.id }}">{{ opponent.username }}{% if opponent.online %} (online){% endif %}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="uk-margin">
+          <label class="uk-form-label" for="id_time_control">Tempo</label>
+          <select name="time_control" id="id_time_control" class="uk-select">
+            {% for tc_val, tc_label in time_controls %}
+            <option value="{{ tc_val }}" {% if tc_val == "600:2" %}selected{% endif %}>{{ tc_label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <button type="submit" class="uk-button uk-button-secondary uk-width-1-1">Sfida</button>
+      </form>
+      {% else %}
+      <p class="uk-text-muted">Nessun altro giocatore registrato.</p>
+      {% endif %}
+    </div>
+
+    <div class="uk-card uk-card-default uk-card-body uk-margin-top">
+      <h3 class="uk-card-title">Tornei attivi</h3>
+      {% if tournaments %}
+      <ul class="uk-list uk-list-divider">
+        {% for t in tournaments %}
+        <li>
+          <a href="/tornei/{{ t.code }}/">{{ t.name }}</a>
+          <span class="uk-text-small uk-text-muted">({{ t.players.count }}/{{ t.max_players }})</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="uk-text-muted">Nessun torneo attivo.</p>
+      {% endif %}
+      <a href="/tornei/crea/" class="uk-button uk-button-default uk-button-small">Crea torneo</a>
+    </div>
+  </div>
+
+  <div class="uk-width-2-3@m">
+    <h3>Partite in corso</h3>
+    {% if active_games %}
+    <table class="uk-table uk-table-striped uk-table-small">
+      <thead>
+        <tr>
+          <th>Bianco</th>
+          <th>Nero</th>
+          <th>Tempo</th>
+          <th>Torneo</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for g in active_games %}
+        <tr>
+          <td><a href="/profilo/{{ g.white_player.id }}">{{ g.white_player.username }}</a></td>
+          <td><a href="/profilo/{{ g.black_player.id }}">{{ g.black_player.username }}</a></td>
+          <td>{{ g.get_time_control }}</td>
+          <td>{% if g.tournament %}<a href="/tornei/{{ g.tournament.code }}/">{{ g.tournament.name }}</a>{% else %}-{% endif %}</td>
+          <td><a href="/gioco/{{ g.code }}" class="uk-button uk-button-secondary uk-button-small">Gioca</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="uk-text-muted">Nessuna partita in corso.</p>
+    {% endif %}
+
+    <h3 class="uk-margin-top">Partite concluse</h3>
+    {% if finished_games %}
+    <table class="uk-table uk-table-striped uk-table-small">
+      <thead>
+        <tr>
+          <th>Bianco</th>
+          <th>Nero</th>
+          <th>Risultato</th>
+          <th>Torneo</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for g in finished_games %}
+        <tr>
+          <td><a href="/profilo/{{ g.white_player.id }}">{{ g.white_player.username }}</a></td>
+          <td><a href="/profilo/{{ g.black_player.id }}">{{ g.black_player.username }}</a></td>
+          <td>{{ g.get_result_label }}</td>
+          <td>{% if g.tournament %}<a href="/tornei/{{ g.tournament.code }}/">{{ g.tournament.name }}</a>{% else %}-{% endif %}</td>
+          <td><a href="/analisi/{{ g.code }}" class="uk-button uk-button-default uk-button-small">Analizza</a></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="uk-text-muted">Nessuna partita conclusa.</p>
+    {% endif %}
+  </div>
+</div>
 
 {% endblock %}

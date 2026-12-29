@@ -1,29 +1,57 @@
-from user.models import Player
-from .models import Game, Move
+import json
 
-from django.shortcuts import render, redirect
-from django.views.generic.list import ListView
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
 from django.views import View
-from django.views.generic.edit import FormView, CreateView, DeleteView, UpdateView
 
-from django.http import HttpResponseForbidden
+from tournament.models import Tournament
+from user.models import Player
+from .models import Game, TIME_CONTROL_CHOICES, parse_time_control
 
-import random
 
 class Home(View):
     def get(self, request):
-        return render(request, 'home.html')
+        user_games = Game.objects.filter(
+            Q(white_player=request.user) | Q(black_player=request.user)
+        ).select_related("white_player", "black_player", "tournament")
+        active_games = user_games.filter(is_finished=False)
+        finished_games = user_games.filter(is_finished=True)[:10]
+        opponents = Player.objects.exclude(id=request.user.id).order_by("-online", "username")
+        tournaments = Tournament.objects.filter(is_finished=False).order_by("-created_at")[:5]
+        return render(request, 'home.html', {
+            'active_games': active_games,
+            'finished_games': finished_games,
+            'opponents': opponents,
+            'tournaments': tournaments,
+            'time_controls': TIME_CONTROL_CHOICES,
+        })
+
 
 class CreateGame(View):
-    def get(self, request, pk):
-        opponent = Player.objects.get(id=pk)
-        #change
-        if bool(random.getrandbits(1)):
-            game = Game.objects.create(white_player=request.user, black_player=opponent, total_duration=600, increment=2, time_remaining_white=600, time_remaining_black=600)
-        else:
-            game = Game.objects.create(white_player=opponent, black_player=request.user, total_duration=600, increment=2, time_remaining_white=600, time_remaining_black=600)
-        return redirect("/gioco/%s" % game.code) 
+    def post(self, request, pk=None):
+        opponent_id = pk if pk is not None else request.POST.get("opponent")
+        opponent = get_object_or_404(Player, id=opponent_id)
+        if opponent == request.user:
+            return redirect("/")
+        duration, increment = parse_time_control(request.POST.get("time_control", "600:2"))
+        game = Game.create_match(request.user, opponent, duration, increment)
+        return redirect("/gioco/%s" % game.code)
+
 
 class GameView(View):
     def get(self, request, pk):
-        return render(request, "game.html")
+        game = get_object_or_404(Game.objects.select_related("white_player", "black_player", "tournament"), code=pk)
+        return render(request, "game.html", {"game": game})
+
+
+class AnalysisView(View):
+    def get(self, request, pk=None):
+        game = None
+        moves = []
+        if pk is not None:
+            game = get_object_or_404(Game.objects.select_related("white_player", "black_player"), code=pk)
+            moves = game.get_moves_san()
+        return render(request, "analysis.html", {
+            "game": game,
+            "moves_json": json.dumps(moves),
+        })

@@ -1,0 +1,112 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ tournament.name }} - Tornei{% endblock %}
+
+{% block content %}
+
+<div class="uk-flex uk-flex-between uk-flex-middle uk-margin-bottom">
+  <div>
+    <h2 class="uk-margin-remove">{{ tournament.name }}</h2>
+    <p class="uk-text-muted uk-margin-remove-top">
+      Organizzato da <a href="/profilo/{{ tournament.creator.id }}">{{ tournament.creator.username }}</a>
+      | Tempo {{ tournament.get_time_control }}
+      | {{ tournament.players.count }}/{{ tournament.max_players }} giocatori
+    </p>
+  </div>
+  <div>
+    {% if not tournament.is_started %}
+      {% if can_join %}
+      <form method="post" action="/tornei/{{ tournament.code }}/iscriviti/" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="uk-button uk-button-secondary">Iscriviti</button>
+      </form>
+      {% elif is_joined %}
+      <form method="post" action="/tornei/{{ tournament.code }}/abbandona/" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="uk-button uk-button-default">Disiscriviti</button>
+      </form>
+      {% endif %}
+      {% if tournament.creator == user and tournament.players.count >= 2 %}
+      <form method="post" action="/tornei/{{ tournament.code }}/avvia/" style="display:inline;">
+        {% csrf_token %}
+        <button type="submit" class="uk-button uk-button-primary">Avvia torneo</button>
+      </form>
+      {% endif %}
+    {% elif tournament.is_finished %}
+      <span class="uk-label">Concluso</span>
+    {% else %}
+      <span class="uk-label uk-label-success">In corso</span>
+    {% endif %}
+  </div>
+</div>
+
+{% if tournament.description %}
+<p>{{ tournament.description }}</p>
+{% endif %}
+
+<h3>Classifica</h3>
+<table class="uk-table uk-table-striped uk-table-small">
+  <thead>
+    <tr>
+      <th>#</th>
+      <th>Giocatore</th>
+      <th>Punti</th>
+      <th>G</th>
+      <th>V</th>
+      <th>P</th>
+      <th>S</th>
+      <th>SB</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in standings %}
+    <tr>
+      <td>{{ forloop.counter }}</td>
+      <td><a href="/profilo/{{ row.player.id }}">{{ row.player.username }}</a></td>
+      <td><strong>{{ row.points|floatformat:1 }}</strong></td>
+      <td>{{ row.played }}</td>
+      <td>{{ row.wins }}</td>
+      <td>{{ row.draws }}</td>
+      <td>{{ row.losses }}</td>
+      <td>{{ row.sb|floatformat:2 }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% if rounds %}
+<h3 class="uk-margin-top">Turni</h3>
+{% for round_number, round_games in rounds %}
+<h4>Turno {{ round_number }}</h4>
+<table class="uk-table uk-table-striped uk-table-small">
+  <thead>
+    <tr>
+      <th>Bianco</th>
+      <th>Nero</th>
+      <th>Risultato</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for g in round_games %}
+    <tr>
+      <td><a href="/profilo/{{ g.white_player.id }}">{{ g.white_player.username }}</a></td>
+      <td><a href="/profilo/{{ g.black_player.id }}">{{ g.black_player.username }}</a></td>
+      <td>{{ g.get_result_label }}</td>
+      <td>
+        {% if g.is_finished %}
+        <a href="/analisi/{{ g.code }}" class="uk-button uk-button-default uk-button-small">Analizza</a>
+        {% else %}
+        <a href="/gioco/{{ g.code }}" class="uk-button uk-button-secondary uk-button-small">
+          {% if g.white_player == user or g.black_player == user %}Gioca{% else %}Guarda{% endif %}
+        </a>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endfor %}
+{% endif %}
+
+{% endblock %}

@@ -2,9 +2,51 @@
 
 {% block content %}
 
-{{object.username}}
-{% if not user == object %}
-<a class="" href="/sfida/{{object.id}}">Sfida</a>
+<div class="uk-flex uk-flex-between uk-flex-middle uk-margin-bottom">
+  <div>
+    <h2 class="uk-margin-remove">{{ object.username }}</h2>
+    <p class="uk-text-muted uk-margin-remove-top">
+      Vinte: {{ record.wins }} | Patte: {{ record.draws }} | Perse: {{ record.losses }}
+    </p>
+  </div>
+  {% if not user == object %}
+  <form method="post" action="/sfida/{{ object.id }}" style="margin:0;">
+    {% csrf_token %}
+    <button type="submit" class="uk-button uk-button-secondary">Sfida</button>
+  </form>
+  {% endif %}
+</div>
+
+<h3>Partite recenti</h3>
+{% if recent_games %}
+<table class="uk-table uk-table-striped uk-table-small">
+  <thead>
+    <tr>
+      <th>Bianco</th>
+      <th>Nero</th>
+      <th>Risultato</th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for g in recent_games %}
+    <tr>
+      <td><a href="/profilo/{{ g.white_player.id }}">{{ g.white_player.username }}</a></td>
+      <td><a href="/profilo/{{ g.black_player.id }}">{{ g.black_player.username }}</a></td>
+      <td>{{ g.get_result_label }}</td>
+      <td>
+        {% if g.is_finished %}
+        <a href="/analisi/{{ g.code }}" class="uk-button uk-button-default uk-button-small">Analizza</a>
+        {% else %}
+        <a href="/gioco/{{ g.code }}" class="uk-button uk-button-secondary uk-button-small">Apri</a>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="uk-text-muted">Nessuna partita giocata.</p>
 {% endif %}
 
 {% endblock %}

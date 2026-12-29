@@ -1,0 +1,113 @@
+{% extends 'base.html' %}
+
+{% block title %}Analisi - Scacchi{% endblock %}
+
+{% block content %}
+
+<div class="uk-grid-medium" uk-grid>
+  <div class="uk-width-2-3@m">
+    {% if game %}
+    <h3>{{ game.white_player.username }} vs {{ game.black_player.username }} ({{ game.get_result_label }})</h3>
+    {% else %}
+    <h3>Scacchiera di analisi</h3>
+    {% endif %}
+    <div id="scacchiera" style="max-width: 560px; width: 100%;"></div>
+    <div class="uk-margin-small-top">
+      <button id="btn-start" class="uk-button uk-button-default uk-button-small" type="button">|&lt;</button>
+      <button id="btn-prev" class="uk-button uk-button-default uk-button-small" type="button">&lt;</button>
+      <button id="btn-next" class="uk-button uk-button-default uk-button-small" type="button">&gt;</button>
+      <button id="btn-end" class="uk-button uk-button-default uk-button-small" type="button">&gt;|</button>
+      <button id="btn-flip" class="uk-button uk-button-default uk-button-small uk-margin-small-left" type="button">Ruota</button>
+      <button id="btn-reset" class="uk-button uk-button-default uk-button-small" type="button">Ripristina</button>
+    </div>
+  </div>
+
+  <div class="uk-width-1-3@m">
+    <h4>Mosse</h4>
+    <div style="max-height: 360px; overflow-y: auto;">
+      <table class="uk-table uk-table-striped uk-table-small">
+        <tbody id="move_list"></tbody>
+      </table>
+    </div>
+    <div class="uk-margin-top">
+      <label class="uk-form-label" for="fen-box">FEN</label>
+      <input id="fen-box" class="uk-input uk-form-small" type="text" readonly>
+    </div>
+  </div>
+</div>
+
+<script>
+var initialMoves = {{ moves_json|safe }};
+var mainline = initialMoves.slice();
+var ply = mainline.length;
+var game = new Chess();
+
+function syncPosition() {
+  game = new Chess();
+  for (var i = 0; i < ply; i++) {
+    game.move(mainline[i]);
+  }
+  board.position(game.fen().split(" ")[0], false);
+  $("#fen-box").val(game.fen());
+  renderMoves();
+}
+
+function renderMoves() {
+  var html = "";
+  for (var i = 0; i < mainline.length; i += 2) {
+    var move_index = Math.floor(i / 2) + 1;
+    var wStyle = (ply === i + 1) ? "font-weight:bold;text-decoration:underline;" : "";
+    var bStyle = (ply === i + 2) ? "font-weight:bold;text-decoration:underline;" : "";
+    var wCell = '<a href="#" class="move-jump" data-ply="' + (i + 1) + '" style="' + wStyle + '">' + mainline[i] + '</a>';
+    var bCell = (i + 1 < mainline.length)
+      ? '<a href="#" class="move-jump" data-ply="' + (i + 2) + '" style="' + bStyle + '">' + mainline[i + 1] + '</a>'
+      : "";
+    html += "<tr><td>" + move_index + ".</td><td>" + wCell + "</td><td>" + bCell + "</td></tr>";
+  }
+  $("#move_list").html(html);
+}
+
+function onDrop(source, target) {
+  var move = game.move({from: source, to: target, promotion: 'q'});
+  if (move === null) return 'snapback';
+  mainline = mainline.slice(0, ply);
+  mainline.push(move.san);
+  ply = mainline.length;
+  $("#fen-box").val(game.fen());
+  renderMoves();
+}
+
+function onSnapEnd() {
+  board.position(game.fen().split(" ")[0], false);
+}
+
+var board = Chessboard('scacchiera', {
+  draggable: true,
+  position: 'start',
+  pieceTheme: '/static/chessboard/img/chesspieces/wikipedia/{piece}.png',
+  onDrop: onDrop,
+  onSnapEnd: onSnapEnd
+});
+
+$("#btn-start").on("click", function() { ply = 0; syncPosition(); });
+$("#btn-prev").on("click", function() { if (ply > 0) { ply -= 1; syncPosition(); } });
+$("#btn-next").on("click", function() { if (ply < mainline.length) { ply += 1; syncPosition(); } });
+$("#btn-end").on("click", function() { ply = mainline.length; syncPosition(); });
+$("#btn-flip").on("click", function() { board.flip(); });
+$("#btn-reset").on("click", function() { mainline = initialMoves.slice(); ply = mainline.length; syncPosition(); });
+
+$(document).on("click", ".move-jump", function(e) {
+  e.preventDefault();
+  ply = parseInt($(this).data("ply"), 10);
+  syncPosition();
+});
+
+$(document).on("keydown", function(e) {
+  if (e.key === "ArrowLeft" && ply > 0) { ply -= 1; syncPosition(); }
+  if (e.key === "ArrowRight" && ply < mainline.length) { ply += 1; syncPosition(); }
+});
+
+syncPosition();
+</script>
+
+{% endblock %}
